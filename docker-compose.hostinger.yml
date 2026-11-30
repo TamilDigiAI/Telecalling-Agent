@@ -1,0 +1,80 @@
+# Hostinger VPS Compose — plugs into existing n8n-traefik-1 on network `n8n_default`
+# Preserves n8n-traefik-1 and n8n-n8n-1 with zero port conflicts.
+# Usage:
+#   CRM_DOMAIN=crm.praticacalcy.tech VOICE_DOMAIN=voice.praticacalcy.tech \
+#     docker compose -f docker-compose.hostinger.yml up -d --build
+
+services:
+  crm:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: digianchorz-crm
+    restart: unless-stopped
+    env_file:
+      - .env.production
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      HOSTNAME: "0.0.0.0"
+      APP_TIMEZONE: "Asia/Kolkata"
+      VOICE_INTERNAL_BASE_URL: "http://nila-voice:8080"
+    expose:
+      - "3000"
+    depends_on:
+      nila-voice:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    stop_grace_period: 15s
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=n8n_default"
+      - "traefik.http.routers.digianchorz-crm.rule=Host(`${CRM_DOMAIN:-crm.praticacalcy.tech}`)"
+      - "traefik.http.routers.digianchorz-crm.entrypoints=web,websecure"
+      - "traefik.http.routers.digianchorz-crm.tls=true"
+      - "traefik.http.routers.digianchorz-crm.tls.certresolver=mytlschallenge"
+      - "traefik.http.services.digianchorz-crm.loadbalancer.server.port=3000"
+    networks:
+      - n8n_default
+
+  nila-voice:
+    build:
+      context: ./services/nila-voice
+      dockerfile: Dockerfile
+    container_name: digianchorz-nila-voice
+    restart: unless-stopped
+    env_file:
+      - .env.production
+    environment:
+      NODE_ENV: production
+      PORT: "8080"
+      APP_TIMEZONE: "Asia/Kolkata"
+      RECORDINGS_ENABLED: "false"
+    expose:
+      - "8080"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    stop_grace_period: 15s
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=n8n_default"
+      - "traefik.http.routers.digianchorz-voice.rule=Host(`${VOICE_DOMAIN:-voice.praticacalcy.tech}`)"
+      - "traefik.http.routers.digianchorz-voice.entrypoints=web,websecure"
+      - "traefik.http.routers.digianchorz-voice.tls=true"
+      - "traefik.http.routers.digianchorz-voice.tls.certresolver=mytlschallenge"
+      - "traefik.http.services.digianchorz-voice.loadbalancer.server.port=8080"
+    networks:
+      - n8n_default
+
+networks:
+  n8n_default:
+    external: true
