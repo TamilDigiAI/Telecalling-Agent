@@ -1,4 +1,5 @@
 {
+  "id": "nilaIntErrors03",
   "name": "Nila — Integration Errors",
   "nodes": [
     {
@@ -22,7 +23,7 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "={{$env.CRM_BASE_URL || 'http://localhost:3000'}}/api/n8n/integration-errors",
+        "url": "http://127.0.0.1:3000/api/n8n/integration-errors",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
@@ -39,8 +40,8 @@
       "position": [800, 300],
       "credentials": {
         "httpHeaderAuth": {
-          "id": "REPLACE_WITH_N8N_BACKEND_AUTH_CREDENTIAL_ID",
-          "name": "DigiAnchorZ CRM Backend Secret (x-n8n-webhook-secret)"
+          "id": "crmBackendAuth01",
+          "name": "DigiAnchorZ CRM Backend Secret"
         }
       }
     }
@@ -53,6 +54,9 @@
       "main": [[{ "node": "POST CRM Integration Error", "type": "main", "index": 0 }]]
     }
   },
+  "pinData": {},
+  "meta": {},
+  "tags": [],
   "settings": {
     "executionOrder": "v1",
     "timezone": "Asia/Kolkata"

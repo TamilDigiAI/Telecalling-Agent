@@ -123,7 +123,12 @@ export interface StructuredCallExtraction {
   invented_quote?: string | null;
 }
 
-export type TelephonyProviderId = 'vobiz_live' | 'vobiz_mock' | 'exotel_mock' | 'exotel_live';
+export type TelephonyProviderId =
+  | 'sarvam_samvaad'
+  | 'vobiz_live'
+  | 'vobiz_mock'
+  | 'exotel_mock'
+  | 'exotel_live';
 
 export interface CallAttempt {
   id: string;

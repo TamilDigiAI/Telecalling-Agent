@@ -46,6 +46,7 @@ export interface RuntimeEnvConfig {
   llmModel: string;
   llmBaseUrl: string;
   isSupabaseConfigured: boolean;
+  isSarvamSamvaadConfigured: boolean;
   isVobizCredentialsConfigured: boolean;
   isExotelCredentialsConfigured: boolean;
   isTwilioCredentialsConfigured: boolean;
@@ -150,10 +151,59 @@ export function getServerVobizConfig(): {
   };
 }
 
+/**
+ * Server-only helper returning Sarvam Samvaad Instant Outbound Call config.
+ * Uses SARVAM_SAMVAAD_API_KEY (or falls back to SARVAM_API_KEY).
+ */
+export function getServerSarvamSamvaadConfig(): {
+  orgId: string;
+  workspaceId: string;
+  appId: string;
+  appVersion: number;
+  connectionId: string;
+  phoneNumber: string;
+  apiKey: string;
+  isConfigured: boolean;
+} {
+  const orgId = process.env.SARVAM_SAMVAAD_ORG_ID?.trim() || '';
+  const workspaceId = process.env.SARVAM_SAMVAAD_WORKSPACE_ID?.trim() || '';
+  const appId = process.env.SARVAM_SAMVAAD_APP_ID?.trim() || '';
+  const appVersion = Number(process.env.SARVAM_SAMVAAD_APP_VERSION?.trim() || '1') || 1;
+  const connectionId = process.env.SARVAM_SAMVAAD_CONNECTION_ID?.trim() || '';
+  const phoneNumber =
+    process.env.SARVAM_SAMVAAD_PHONE_NUMBER?.trim() ||
+    process.env.VOBIZ_PHONE_NUMBER?.trim() ||
+    '';
+  const apiKey =
+    process.env.SARVAM_SAMVAAD_API_KEY?.trim() || process.env.SARVAM_API_KEY?.trim() || '';
+
+  const isConfigured = Boolean(
+    orgId &&
+      workspaceId &&
+      appId &&
+      connectionId &&
+      phoneNumber &&
+      apiKey &&
+      apiKey !== 'your_sarvam_api_key'
+  );
+
+  return {
+    orgId,
+    workspaceId,
+    appId,
+    appVersion,
+    connectionId,
+    phoneNumber,
+    apiKey,
+    isConfigured,
+  };
+}
+
 export function getRuntimeEnv(): RuntimeEnvConfig {
   const supa = getPublicSupabaseConfig();
   const appBaseUrl = process.env.APP_BASE_URL?.trim() || 'http://localhost:3000';
   const vobiz = getServerVobizConfig();
+  const samvaad = getServerSarvamSamvaadConfig();
 
   const exotelKey = process.env.EXOTEL_API_KEY?.trim() || '';
   const exotelToken = process.env.EXOTEL_API_TOKEN?.trim() || '';
@@ -224,6 +274,7 @@ export function getRuntimeEnv(): RuntimeEnvConfig {
     llmModel: process.env.LLM_MODEL?.trim() || 'sarvam-105b-conversations',
     llmBaseUrl: process.env.LLM_BASE_URL?.trim() || 'https://api.sarvam.ai/v1',
     isSupabaseConfigured: supa.isConfigured,
+    isSarvamSamvaadConfigured: samvaad.isConfigured,
     isVobizCredentialsConfigured: vobiz.isConfigured,
     isExotelCredentialsConfigured,
     isTwilioCredentialsConfigured,

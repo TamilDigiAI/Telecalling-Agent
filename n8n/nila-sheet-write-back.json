@@ -1,4 +1,5 @@
 {
+  "id": "nilaSheetWrite02",
   "name": "Nila — Sheet Write-back",
   "nodes": [
     {
@@ -21,7 +22,7 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "={{$env.CRM_BASE_URL || 'http://localhost:3000'}}/api/n8n/sheet-sync/claim",
+        "url": "http://127.0.0.1:3000/api/n8n/sheet-sync/claim",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
@@ -38,8 +39,8 @@
       "position": [420, 300],
       "credentials": {
         "httpHeaderAuth": {
-          "id": "REPLACE_WITH_N8N_BACKEND_AUTH_CREDENTIAL_ID",
-          "name": "DigiAnchorZ CRM Backend Secret (x-n8n-webhook-secret)"
+          "id": "crmBackendAuth01",
+          "name": "DigiAnchorZ CRM Backend Secret"
         }
       }
     },
@@ -66,9 +67,7 @@
           "value": "Leads",
           "mode": "name"
         },
-        "options": {
-          "valueRenderMode": "UNFORMATTED_VALUE"
-        }
+        "options": {}
       },
       "id": "read-sheet-for-matching",
       "name": "Read Sheet Rows for Lead ID Match",
@@ -77,14 +76,14 @@
       "position": [900, 300],
       "credentials": {
         "googleSheetsOAuth2Api": {
-          "id": "REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "id": "googleSheetsCred01",
           "name": "DigiAnchorZ Google Sheets OAuth2"
         }
       }
     },
     {
       "parameters": {
-        "jsCode": "// Validate unique Lead ID match (handles row movement; rejects missing or ambiguous matches)\nconst jobs = $('Split Claimed Jobs').all().map((i) => i.json);\nconst sheetRows = $input.all().map((i, idx) => ({\n  rowNumber: Number(i.json.row_number || idx + 2),\n  leadId: String(i.json['Lead ID'] ?? '').trim(),\n  phone: String(i.json['Phone'] ?? '').trim(),\n}));\n\nreturn jobs.map((job) => {\n  const matches = sheetRows.filter((r) => r.leadId && r.leadId === job.externalLeadId);\n  if (matches.length === 0) {\n    return { json: { ...job, matchOk: false, matchError: `Lead ID ${job.externalLeadId} not found in Google Sheet` } };\n  }\n  if (matches.length > 1) {\n    return { json: { ...job, matchOk: false, matchError: `Ambiguous match: ${matches.length} rows share Lead ID ${job.externalLeadId}` } };\n  }\n  const matched = matches[0];\n  return {\n    json: {\n      ...job,\n      matchOk: true,\n      matchedRowNumber: matched.rowNumber,\n      range: `${job.sheetTab || 'Leads'}!J${matched.rowNumber}:T${matched.rowNumber}`,\n      updateRow: {\n        'Lead ID': job.externalLeadId,\n        ...job.automationColumnsJToT,\n      },\n    },\n  };\n});"
+        "jsCode": "// Validate unique Lead ID match (handles row movement; rejects missing or ambiguous matches)\nconst jobs = $('Split Claimed Jobs').all().map((i) => i.json);\nconst sheetRows = $input.all().map((i, idx) => ({\n  rowNumber: Number(i.json.row_number || idx + 2),\n  leadId: String(i.json['Lead ID'] ?? '').trim(),\n  phone: String(i.json['Phone'] ?? '').trim(),\n}));\n\nreturn jobs.map((job) => {\n  const matches = sheetRows.filter((r) => r.leadId && r.leadId === job.externalLeadId);\n  if (matches.length === 0) {\n    return { json: { ...job, matchOk: false, matchError: `Lead ID ${job.externalLeadId} not found in Google Sheet` } };\n  }\n  if (matches.length > 1) {\n    return { json: { ...job, matchOk: false, matchError: `Ambiguous match: ${matches.length} rows share Lead ID ${job.externalLeadId}` } };\n  }\n  const matched = matches[0];\n  return {\n    json: {\n      ...job,\n      matchOk: true,\n      matchedRowNumber: matched.rowNumber,\n      range: `${job.sheetTab || 'Leads'}!J${matched.rowNumber}:T${matched.rowNumber}`,\n    },\n  };\n});"
       },
       "id": "validate-lead-match",
       "name": "Validate Unique Lead ID Match",
@@ -95,13 +94,26 @@
     {
       "parameters": {
         "conditions": {
-          "boolean": [
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
             {
-              "value1": "={{ $json.matchOk }}",
-              "value2": true
+              "id": "cond-match-ok",
+              "leftValue": "={{ $json.matchOk }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
             }
-          ]
-        }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
       },
       "id": "if-match-valid",
       "name": "Unique Row Match?",
@@ -138,7 +150,21 @@
             "Sync Status": "SYNCED",
             "Last Synced At": "={{ $json.automationColumnsJToT['Last Synced At'] }}",
             "Automation Do Not Call": "={{ $json.automationColumnsJToT['Automation Do Not Call'] }}"
-          }
+          },
+          "schema": [
+            { "id": "Lead ID", "displayName": "Lead ID", "required": false, "defaultMatch": true, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "CRM Lead ID", "displayName": "CRM Lead ID", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": false },
+            { "id": "Call Outcome", "displayName": "Call Outcome", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": false },
+            { "id": "Lead Temperature", "displayName": "Lead Temperature", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": false },
+            { "id": "Qualification Reason", "displayName": "Qualification Reason", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": false },
+            { "id": "Call Summary", "displayName": "Call Summary", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": false },
+            { "id": "Last Call At", "displayName": "Last Call At", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": false },
+            { "id": "Callback At", "displayName": "Callback At", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": false },
+            { "id": "Attempts", "displayName": "Attempts", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": false },
+            { "id": "Sync Status", "displayName": "Sync Status", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": false },
+            { "id": "Last Synced At", "displayName": "Last Synced At", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": false },
+            { "id": "Automation Do Not Call", "displayName": "Automation Do Not Call", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": false }
+          ]
         },
         "options": {
           "cellFormat": "RAW"
@@ -152,7 +178,7 @@
       "onError": "continueErrorOutput",
       "credentials": {
         "googleSheetsOAuth2Api": {
-          "id": "REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "id": "googleSheetsCred01",
           "name": "DigiAnchorZ Google Sheets OAuth2"
         }
       }
@@ -160,7 +186,7 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "={{$env.CRM_BASE_URL || 'http://localhost:3000'}}/api/n8n/sheet-sync/ack",
+        "url": "http://127.0.0.1:3000/api/n8n/sheet-sync/ack",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
@@ -177,15 +203,15 @@
       "position": [1900, 180],
       "credentials": {
         "httpHeaderAuth": {
-          "id": "REPLACE_WITH_N8N_BACKEND_AUTH_CREDENTIAL_ID",
-          "name": "DigiAnchorZ CRM Backend Secret (x-n8n-webhook-secret)"
+          "id": "crmBackendAuth01",
+          "name": "DigiAnchorZ CRM Backend Secret"
         }
       }
     },
     {
       "parameters": {
         "method": "POST",
-        "url": "={{$env.CRM_BASE_URL || 'http://localhost:3000'}}/api/n8n/sheet-sync/ack",
+        "url": "http://127.0.0.1:3000/api/n8n/sheet-sync/ack",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
@@ -202,8 +228,8 @@
       "position": [1900, 400],
       "credentials": {
         "httpHeaderAuth": {
-          "id": "REPLACE_WITH_N8N_BACKEND_AUTH_CREDENTIAL_ID",
-          "name": "DigiAnchorZ CRM Backend Secret (x-n8n-webhook-secret)"
+          "id": "crmBackendAuth01",
+          "name": "DigiAnchorZ CRM Backend Secret"
         }
       }
     }
@@ -237,9 +263,12 @@
       ]
     }
   },
+  "pinData": {},
+  "meta": {},
+  "tags": [],
   "settings": {
     "executionOrder": "v1",
-    "errorWorkflow": "Nila — Integration Errors",
+    "errorWorkflow": "nilaIntErrors03",
     "timezone": "Asia/Kolkata"
   },
   "active": false

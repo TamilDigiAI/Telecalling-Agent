@@ -1,12 +1,13 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { DEFAULT_GOOGLE_SHEET_ID, DEFAULT_WORKSPACE_SLUG } from '@/lib/env';
+import { DEFAULT_GOOGLE_SHEET_ID, DEFAULT_WORKSPACE_SLUG, getRuntimeEnv, getServerSarvamSamvaadConfig } from '@/lib/env';
 import { getServerAutomationSupabaseClient, verifyN8nBackendAuth } from '@/lib/n8n/auth';
 import { PILOT_FOUNDER_USER_ID } from '@/lib/supabase/local-pilot-fallback';
+import { initiateSarvamSamvaadOutboundCall } from '@/lib/telephony/sarvam-samvaad-client';
 import type { CallQueueJob, CallingEligibility, Lead, LeadSuppression, Workspace } from '@/types/crm';
 
 export const runtime = 'nodejs';
 
-export function normalizePhoneToE164(raw: string): string | null {
+function normalizePhoneToE164(raw: string): string | null {
   const trimmed = String(raw || '').trim();
   if (!trimmed) return null;
   const digits = trimmed.replace(/\D/g, '');
@@ -80,7 +81,12 @@ export async function POST(request: NextRequest) {
 
     const body = (await request.json().catch(() => ({}))) as
       | IncomingSheetRow
-      | { rows?: IncomingSheetRow[]; workspaceSlug?: string; autoEnqueueCalls?: boolean };
+      | {
+          rows?: IncomingSheetRow[];
+          workspaceSlug?: string;
+          autoEnqueueCalls?: boolean;
+          autoDialNewEligibleLeads?: boolean;
+        };
 
     const rows: IncomingSheetRow[] = Array.isArray((body as { rows?: IncomingSheetRow[] }).rows)
       ? (body as { rows: IncomingSheetRow[] }).rows
@@ -89,6 +95,8 @@ export async function POST(request: NextRequest) {
     const workspaceSlug =
       (body as { workspaceSlug?: string }).workspaceSlug?.trim() || DEFAULT_WORKSPACE_SLUG;
     const autoEnqueueCalls = (body as { autoEnqueueCalls?: boolean }).autoEnqueueCalls !== false;
+    const autoDialNewEligibleLeads =
+      (body as { autoDialNewEligibleLeads?: boolean }).autoDialNewEligibleLeads === true;
 
     const supabase = await getServerAutomationSupabaseClient();
 
@@ -139,6 +147,8 @@ export async function POST(request: NextRequest) {
       action: 'created' | 'updated' | 'flagged_for_review' | 'skipped_invalid_phone';
       callJobCreated: boolean;
       callJobId: string | null;
+      autoDialStatus?: 'dialed' | 'skipped_paused' | 'skipped_already_attempted' | 'failed' | 'disabled';
+      providerAttemptId?: string | null;
       reason?: string;
     }> = [];
 
@@ -334,13 +344,128 @@ export async function POST(request: NextRequest) {
         }
       }
 
+      // Automatic Google-Sheet-to-Call dispatch via Sarvam Samvaad when enabled
+      // Fires ONLY once for newly queued leads (attempts_count === 0) and respects pause switch & DNC
+      let autoDialStatus:
+        | 'dialed'
+        | 'skipped_paused'
+        | 'skipped_already_attempted'
+        | 'failed'
+        | 'disabled' = 'disabled';
+      let providerAttemptId: string | null = null;
+      let dialErrorReason: string | undefined;
+
+      if (autoDialNewEligibleLeads && callJobCreated && callJobId) {
+        const samvaadCfg = getServerSarvamSamvaadConfig();
+        const runtimeEnv = getRuntimeEnv();
+        if (workspace.dial_paused) {
+          autoDialStatus = 'skipped_paused';
+          dialErrorReason = 'Workspace calling is paused';
+        } else if ((lead.attempts_count || 0) > 0) {
+          autoDialStatus = 'skipped_already_attempted';
+        } else if (samvaadCfg.isConfigured) {
+          const attemptId = crypto.randomUUID();
+          const nowIso = new Date().toISOString();
+          const webhookUrl = runtimeEnv.voicePublicBaseUrl.startsWith('https://')
+            ? `${runtimeEnv.voicePublicBaseUrl}/api/webhooks/sarvam/call-outcome`
+            : null;
+
+          const dialRes = await initiateSarvamSamvaadOutboundCall({
+            attemptId,
+            toPhoneE164: lead.phone_e164,
+            webhookUrl,
+          });
+
+          if (dialRes.ok && dialRes.providerAttemptId) {
+            autoDialStatus = 'dialed';
+            providerAttemptId = dialRes.providerAttemptId;
+
+            await supabase.from('call_attempts').insert({
+              id: attemptId,
+              workspace_id: workspace.id,
+              lead_id: lead.id,
+              attempt_number: (lead.attempts_count || 0) + 1,
+              agent_name: workspace.agent_name || 'Nila',
+              provider: 'sarvam_samvaad',
+              provider_call_sid: dialRes.providerAttemptId,
+              provider_request_uuid: dialRes.providerAttemptId,
+              provider_account_id: samvaadCfg.orgId,
+              provider_raw_status: 'initiated',
+              reconciliation_required: false,
+              idempotency_key: `auto-intake:${lead.id}:1`,
+              direction: 'OUTBOUND',
+              status: 'INITIATED',
+              summary: dialRes.message,
+              duration_seconds: 0,
+              initiated_by_user_id: PILOT_FOUNDER_USER_ID,
+              started_at: nowIso,
+            });
+
+            await supabase
+              .from('call_queue_jobs')
+              .update({ status: 'DIALING', call_attempt_id: attemptId, attempts: 1 })
+              .eq('workspace_id', workspace.id)
+              .eq('id', callJobId);
+
+            await supabase
+              .from('leads')
+              .update({
+                attempts_count: (lead.attempts_count || 0) + 1,
+                last_call_at: nowIso,
+                call_summary: dialRes.message,
+                sync_status: 'PENDING',
+              })
+              .eq('workspace_id', workspace.id)
+              .eq('id', lead.id);
+
+            // Enqueue Google Sheet write-back so Workflow 2 updates columns J:T automatically
+            await supabase.from('sheet_sync_jobs').upsert(
+              {
+                workspace_id: workspace.id,
+                lead_id: lead.id,
+                call_attempt_id: attemptId,
+                sheet_id: lead.sheet_id,
+                sheet_tab: lead.sheet_tab,
+                sheet_row_number: lead.sheet_row_number,
+                operation: 'WRITE_BACK_OUTCOME',
+                status: 'PENDING',
+                payload: {
+                  crm_lead_id: lead.id,
+                  external_lead_id: lead.external_lead_id,
+                  provider_attempt_id: dialRes.providerAttemptId,
+                },
+                attempts: 0,
+                max_attempts: 5,
+                next_attempt_at: nowIso,
+                idempotency_key: `sheet-sync:attempt:${attemptId}`,
+              },
+              { onConflict: 'workspace_id,idempotency_key' }
+            );
+          } else {
+            autoDialStatus = 'failed';
+            dialErrorReason = dialRes.message;
+            await supabase
+              .from('call_queue_jobs')
+              .update({
+                status: dialRes.reconciliationRequired ? 'RECONCILING' : 'FAILED',
+                last_error: dialRes.message,
+                attempts: 1,
+              })
+              .eq('workspace_id', workspace.id)
+              .eq('id', callJobId);
+          }
+        }
+      }
+
       results.push({
         externalLeadId: lead.external_lead_id,
         crmLeadId: lead.id,
         action,
         callJobCreated,
         callJobId,
-        reason: reviewReason ?? (isSuppressed ? 'Suppressed (Do Not Call)' : undefined),
+        autoDialStatus,
+        providerAttemptId,
+        reason: dialErrorReason ?? reviewReason ?? (isSuppressed ? 'Suppressed (Do Not Call)' : undefined),
       });
     }
 

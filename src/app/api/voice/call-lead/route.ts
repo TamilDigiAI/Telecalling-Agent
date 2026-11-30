@@ -4,7 +4,8 @@ import {
   WorkspaceAccessDeniedError,
 } from '@/lib/auth/workspace-guard';
 import { getWorkspaceLeadById } from '@/lib/crm/service';
-import { getServerVobizConfig } from '@/lib/env';
+import { getRuntimeEnv, getServerSarvamSamvaadConfig, getServerVobizConfig } from '@/lib/env';
+import { initiateSarvamSamvaadOutboundCall } from '@/lib/telephony/sarvam-samvaad-client';
 import { initiateVobizOutboundCall } from '@/lib/telephony/vobiz-client';
 import { isWithinPermittedIstHours } from '@/lib/voice/qualification-validator';
 import { synthesizeNilaAudioWithBulbul } from '@/lib/voice/sarvam-nila';
@@ -170,8 +171,101 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // 4. Verify Vobiz configuration & place real outbound call
+    // 4. Dial via Sarvam Samvaad (if configured) or direct Vobiz
+    const samvaadCfg = getServerSarvamSamvaadConfig();
     const vobizCfg = getServerVobizConfig();
+    const runtimeEnv = getRuntimeEnv();
+    const attemptId = crypto.randomUUID();
+    const nowIso = new Date().toISOString();
+    const attemptNumber = (lead.attempts_count || 0) + 1;
+
+    if (samvaadCfg.isConfigured) {
+      const webhookUrl = runtimeEnv.voicePublicBaseUrl.startsWith('https://')
+        ? `${runtimeEnv.voicePublicBaseUrl}/api/webhooks/sarvam/call-outcome`
+        : null;
+
+      const samvaadRes = await initiateSarvamSamvaadOutboundCall({
+        attemptId,
+        toPhoneE164: lead.phone_e164,
+        webhookUrl,
+      });
+
+      if (samvaadRes.ok && samvaadRes.providerAttemptId) {
+        await supabase.from('call_attempts').insert({
+          id: attemptId,
+          workspace_id: workspace.id,
+          lead_id: lead.id,
+          attempt_number: attemptNumber,
+          agent_name: workspace.agent_name || 'Nila',
+          provider: 'sarvam_samvaad',
+          provider_call_sid: samvaadRes.providerAttemptId,
+          provider_request_uuid: samvaadRes.providerAttemptId,
+          provider_account_id: samvaadCfg.orgId,
+          provider_raw_status: 'initiated',
+          reconciliation_required: false,
+          idempotency_key: idempotencyKey,
+          direction: 'OUTBOUND',
+          status: 'INITIATED',
+          duration_seconds: 0,
+          initiated_by_user_id: user.id,
+          started_at: nowIso,
+        });
+
+        return NextResponse.json({
+          ok: true,
+          mode: 'live',
+          attemptId,
+          provider: 'sarvam_samvaad',
+          callerId: samvaadCfg.phoneNumber,
+          leadPhone: lead.phone_e164,
+          leadName: lead.full_name,
+          providerCallSid: samvaadRes.providerAttemptId,
+          providerVerified: true,
+          callState: 'Dialing' as UiCallState,
+          message: samvaadRes.message,
+        });
+      }
+
+      await supabase.from('call_attempts').insert({
+        id: attemptId,
+        workspace_id: workspace.id,
+        lead_id: lead.id,
+        attempt_number: attemptNumber,
+        agent_name: workspace.agent_name || 'Nila',
+        provider: 'sarvam_samvaad',
+        provider_call_sid: samvaadRes.providerAttemptId,
+        provider_request_uuid: samvaadRes.providerAttemptId,
+        provider_account_id: samvaadCfg.orgId,
+        provider_raw_status: samvaadRes.status,
+        provider_error_code: samvaadRes.errorCode ?? null,
+        reconciliation_required: samvaadRes.reconciliationRequired,
+        idempotency_key: idempotencyKey,
+        direction: 'OUTBOUND',
+        status: samvaadRes.reconciliationRequired ? 'INITIATED' : 'FAILED',
+        call_outcome: samvaadRes.reconciliationRequired ? null : 'FAILED',
+        summary: samvaadRes.message,
+        duration_seconds: 0,
+        initiated_by_user_id: user.id,
+        started_at: nowIso,
+        ended_at: samvaadRes.reconciliationRequired ? null : nowIso,
+      });
+
+      return NextResponse.json(
+        {
+          ok: false,
+          mode: 'live',
+          attemptId,
+          provider: 'sarvam_samvaad',
+          providerVerified: false,
+          callState: 'Failed' as UiCallState,
+          reconciliationRequired: samvaadRes.reconciliationRequired,
+          errorCode: samvaadRes.errorCode ?? null,
+          error: samvaadRes.message,
+        },
+        { status: samvaadRes.status === 'insufficient_balance' ? 402 : 502 }
+      );
+    }
+
     if (!vobizCfg.isConfigured) {
       return NextResponse.json(
         {
@@ -180,21 +274,17 @@ export async function POST(request: NextRequest) {
           provider: 'vobiz_live',
           providerVerified: false,
           error:
-            'Vobiz live credentials are not configured on the server (missing VOBIZ_AUTH_ID, VOBIZ_AUTH_TOKEN, or VOBIZ_PHONE_NUMBER).',
+            'Telephony provider is not configured (set SARVAM_SAMVAAD_* or VOBIZ_AUTH_ID/TOKEN/PHONE_NUMBER on the server).',
         },
         { status: 422 }
       );
     }
 
-    const attemptId = crypto.randomUUID();
     const vobizRes = await initiateVobizOutboundCall({
       attemptId,
       toPhoneE164: lead.phone_e164,
       fromPhoneE164: vobizCfg.phoneNumber,
     });
-
-    const nowIso = new Date().toISOString();
-    const attemptNumber = (lead.attempts_count || 0) + 1;
 
     if (vobizRes.ok && vobizRes.requestUuid) {
       await supabase.from('call_attempts').insert({

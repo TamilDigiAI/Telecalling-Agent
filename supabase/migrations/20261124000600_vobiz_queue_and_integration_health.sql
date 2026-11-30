@@ -9,7 +9,7 @@ alter table public.call_attempts
 
 alter table public.call_attempts
   add constraint call_attempts_provider_check
-  check (provider in ('vobiz_live', 'vobiz_mock', 'exotel_mock', 'exotel_live'));
+  check (provider in ('sarvam_samvaad', 'vobiz_live', 'vobiz_mock', 'exotel_mock', 'exotel_live'));
 
 alter table public.call_attempts
   add column if not exists provider_request_uuid text,

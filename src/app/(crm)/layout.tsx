@@ -92,6 +92,7 @@ export default async function CrmLayout({
           <form action="/api/auth/logout" method="POST">
             <button
               type="submit"
+              suppressHydrationWarning
               className="w-full text-left px-3 py-1.5 rounded-lg border border-[#E2E8E2] text-xs font-semibold text-[#0B1220] hover:bg-slate-50 cursor-pointer"
             >
               Sign Out

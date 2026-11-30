@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { getProtectedPageContext } from '@/lib/auth/workspace-guard';
 import { getRuntimeEnv } from '@/lib/env';
-import { getIntegrationHealthSummary } from '@/lib/integrations/health';
+import { probeLiveIntegrationHealth } from '@/lib/integrations/health';
 import { resolveBusinessKnowledgeSettings } from '@/lib/knowledge/business-settings';
 import { BusinessSettingsForm } from '@/components/settings/BusinessSettingsForm';
 import { DeveloperToolsSection } from '@/components/settings/DeveloperToolsSection';
@@ -54,7 +54,7 @@ export default async function SettingsPage() {
   const { supabase, workspace, membership } = pageState.context;
   const env = getRuntimeEnv();
   const businessSettings = resolveBusinessKnowledgeSettings(workspace.business_profile);
-  const { items: integrationItems, vobizUrls } = getIntegrationHealthSummary();
+  const { items: integrationItems, vobizUrls } = await probeLiveIntegrationHealth();
 
   const [leads, syncJobs, suppressions, integrationErrors] = await Promise.all([
     listWorkspaceLeads(supabase, workspace.id),

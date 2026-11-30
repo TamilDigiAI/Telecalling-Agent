@@ -1,4 +1,5 @@
 {
+  "id": "nilaLeadIntake01",
   "name": "Nila — Lead Intake",
   "nodes": [
     {
@@ -31,9 +32,7 @@
           "value": "Leads",
           "mode": "name"
         },
-        "options": {
-          "valueRenderMode": "UNFORMATTED_VALUE"
-        }
+        "options": {}
       },
       "id": "google-sheets-get-rows",
       "name": "Google Sheets — Get Rows (Leads)",
@@ -42,14 +41,14 @@
       "position": [480, 300],
       "credentials": {
         "googleSheetsOAuth2Api": {
-          "id": "REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "id": "googleSheetsCred01",
           "name": "DigiAnchorZ Google Sheets OAuth2"
         }
       }
     },
     {
       "parameters": {
-        "jsCode": "// Read actual headers dynamically and preserve phone numbers as text.\nconst items = $input.all();\nconst rows = items.map((item, idx) => {\n  const j = item.json || {};\n  const getByHeader = (candidates) => {\n    for (const key of Object.keys(j)) {\n      const norm = key.trim().toLowerCase();\n      if (candidates.includes(norm)) return j[key];\n    }\n    return '';\n  };\n  return {\n    row_number: Number(j.row_number || idx + 2),\n    'Lead ID': String(getByHeader(['lead id', 'lead_id', 'external_lead_id']) ?? '').trim(),\n    Name: String(getByHeader(['name', 'full name', 'full_name']) ?? '').trim(),\n    Phone: String(getByHeader(['phone', 'mobile', 'phone number']) ?? '').trim(),\n    Service: String(getByHeader(['service', 'service interest', 'enquiry']) ?? '').trim(),\n    Source: String(getByHeader(['source']) ?? 'Google Sheet').trim(),\n    'Created At': String(getByHeader(['created at', 'created_at']) ?? '').trim(),\n    'Calling Eligibility': String(getByHeader(['calling eligibility', 'calling_eligibility']) ?? 'ELIGIBLE').trim(),\n    'Eligibility Reference': String(getByHeader(['eligibility reference', 'eligibility_reference']) ?? '').trim(),\n    'Do Not Call': String(getByHeader(['do not call', 'do_not_call', 'dnc']) ?? 'FALSE').trim(),\n  };\n}).filter((r) => r.Phone !== '');\n\nreturn [{ json: { workspaceSlug: 'digianchorz', autoEnqueueCalls: false, rows } }];"
+        "jsCode": "// Read actual headers dynamically and preserve phone numbers as text.\nconst items = $input.all();\nconst rows = items.map((item, idx) => {\n  const j = item.json || {};\n  const getByHeader = (candidates) => {\n    for (const key of Object.keys(j)) {\n      const norm = key.trim().toLowerCase();\n      if (candidates.includes(norm)) return j[key];\n    }\n    return '';\n  };\n  return {\n    row_number: Number(j.row_number || idx + 2),\n    'Lead ID': String(getByHeader(['lead id', 'lead_id', 'external_lead_id']) ?? '').trim(),\n    Name: String(getByHeader(['name', 'full name', 'full_name']) ?? '').trim(),\n    Phone: String(getByHeader(['phone', 'mobile', 'phone number']) ?? '').trim(),\n    Service: String(getByHeader(['service', 'service interest', 'enquiry']) ?? '').trim(),\n    Source: String(getByHeader(['source']) ?? 'Google Sheet').trim(),\n    'Created At': String(getByHeader(['created at', 'created_at']) ?? '').trim(),\n    'Calling Eligibility': String(getByHeader(['calling eligibility', 'calling_eligibility']) ?? 'ELIGIBLE').trim(),\n    'Eligibility Reference': String(getByHeader(['eligibility reference', 'eligibility_reference']) ?? '').trim(),\n    'Do Not Call': String(getByHeader(['do not call', 'do_not_call', 'dnc']) ?? 'FALSE').trim(),\n  };\n}).filter((r) => r.Phone !== '');\n\nreturn [{ json: { workspaceSlug: 'digianchorz', autoEnqueueCalls: true, autoDialNewEligibleLeads: true, rows } }];"
       },
       "id": "map-fields-intake",
       "name": "Map Intake Columns (A:I)",
@@ -60,7 +59,7 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "={{$env.CRM_BASE_URL || 'http://localhost:3000'}}/api/n8n/lead-import",
+        "url": "http://127.0.0.1:3000/api/n8n/lead-import",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
@@ -77,8 +76,8 @@
       "position": [1000, 300],
       "credentials": {
         "httpHeaderAuth": {
-          "id": "REPLACE_WITH_N8N_BACKEND_AUTH_CREDENTIAL_ID",
-          "name": "DigiAnchorZ CRM Backend Secret (x-n8n-webhook-secret)"
+          "id": "crmBackendAuth01",
+          "name": "DigiAnchorZ CRM Backend Secret"
         }
       }
     }
@@ -118,9 +117,12 @@
       ]
     }
   },
+  "pinData": {},
+  "meta": {},
+  "tags": [],
   "settings": {
     "executionOrder": "v1",
-    "errorWorkflow": "Nila — Integration Errors",
+    "errorWorkflow": "nilaIntErrors03",
     "timezone": "Asia/Kolkata"
   },
   "active": false

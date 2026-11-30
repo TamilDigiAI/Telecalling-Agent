@@ -13,7 +13,8 @@ function mapAttemptToUiCallState(attempt: CallAttempt): {
   providerVerified: boolean;
 } {
   const hasProviderEvidence = Boolean(
-    attempt.provider === 'vobiz_live' && (attempt.provider_request_uuid || attempt.provider_call_sid)
+    (attempt.provider === 'sarvam_samvaad' || attempt.provider === 'vobiz_live') &&
+      (attempt.provider_request_uuid || attempt.provider_call_sid)
   );
   const raw = (attempt.provider_raw_status || attempt.status || '').toUpperCase();
 
