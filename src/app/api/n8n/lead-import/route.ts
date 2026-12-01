@@ -1,7 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { DEFAULT_GOOGLE_SHEET_ID, DEFAULT_WORKSPACE_SLUG, getRuntimeEnv, getServerSarvamSamvaadConfig } from '@/lib/env';
 import { getServerAutomationSupabaseClient, verifyN8nBackendAuth } from '@/lib/n8n/auth';
-import { PILOT_FOUNDER_USER_ID } from '@/lib/supabase/local-pilot-fallback';
 import { initiateSarvamSamvaadOutboundCall } from '@/lib/telephony/sarvam-samvaad-client';
 import type { CallQueueJob, CallingEligibility, Lead, LeadSuppression, Workspace } from '@/types/crm';
 
@@ -229,7 +228,7 @@ export async function POST(request: NextRequest) {
             do_not_call: isSuppressed,
             lead_temperature: 'UNQUALIFIED',
             attempts_count: 0,
-            owner_user_id: PILOT_FOUNDER_USER_ID,
+            owner_user_id: null,
             sync_status: 'PENDING',
             flagged_for_review: flaggedForReview,
             review_reason: reviewReason,
@@ -397,7 +396,7 @@ export async function POST(request: NextRequest) {
               status: 'INITIATED',
               summary: dialRes.message,
               duration_seconds: 0,
-              initiated_by_user_id: PILOT_FOUNDER_USER_ID,
+              initiated_by_user_id: null,
               started_at: nowIso,
             });
 
@@ -478,9 +477,12 @@ export async function POST(request: NextRequest) {
       results,
     });
   } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Lead import failed' },
-      { status: 500 }
-    );
+    const msg =
+      err instanceof Error
+        ? err.message
+        : typeof err === 'object' && err !== null && 'message' in err
+          ? String((err as { message?: unknown }).message)
+          : 'Lead import failed';
+    return NextResponse.json({ error: msg }, { status: 500 });
   }
 }
