@@ -365,8 +365,8 @@ export async function POST(request: NextRequest) {
         } else if (samvaadCfg.isConfigured) {
           const attemptId = crypto.randomUUID();
           const nowIso = new Date().toISOString();
-          const webhookUrl = runtimeEnv.voicePublicBaseUrl.startsWith('https://')
-            ? `${runtimeEnv.voicePublicBaseUrl}/api/webhooks/sarvam/call-outcome`
+          const webhookUrl = runtimeEnv.appBaseUrl.startsWith('https://')
+            ? `${runtimeEnv.appBaseUrl}/api/webhooks/sarvam/call-outcome`
             : null;
 
           const dialRes = await initiateSarvamSamvaadOutboundCall({

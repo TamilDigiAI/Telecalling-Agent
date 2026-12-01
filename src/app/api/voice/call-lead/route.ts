@@ -180,8 +180,8 @@ export async function POST(request: NextRequest) {
     const attemptNumber = (lead.attempts_count || 0) + 1;
 
     if (samvaadCfg.isConfigured) {
-      const webhookUrl = runtimeEnv.voicePublicBaseUrl.startsWith('https://')
-        ? `${runtimeEnv.voicePublicBaseUrl}/api/webhooks/sarvam/call-outcome`
+      const webhookUrl = runtimeEnv.appBaseUrl.startsWith('https://')
+        ? `${runtimeEnv.appBaseUrl}/api/webhooks/sarvam/call-outcome`
         : null;
 
       const samvaadRes = await initiateSarvamSamvaadOutboundCall({
