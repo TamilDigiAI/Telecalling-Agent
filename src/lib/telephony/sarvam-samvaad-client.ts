@@ -109,9 +109,12 @@ export async function initiateSarvamSamvaadOutboundCall(
       ? json.detail.map((d) => d.msg || JSON.stringify(d)).join('; ')
       : typeof json.detail === 'string'
         ? json.detail
-        : '';
-    const errMsg =
-      json.error || detailStr || json.message || `Sarvam Samvaad API returned HTTP ${res.status}`;
+        : json.detail
+          ? JSON.stringify(json.detail)
+          : '';
+    const rawErr =
+      json.error ?? (detailStr || json.message || `Sarvam Samvaad API returned HTTP ${res.status}`);
+    const errMsg = typeof rawErr === 'string' ? rawErr : JSON.stringify(rawErr);
     const lower = errMsg.toLowerCase();
     const isInsufficientBalance =
       res.status === 402 ||
