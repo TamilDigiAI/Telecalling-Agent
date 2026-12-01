@@ -101,7 +101,12 @@ export async function requireWorkspaceActionContext(
   }
 
   const env = getRuntimeEnv();
-  if (!env.isSupabaseConfigured || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
+  const allowLocalAutoFallback =
+    process.env.NODE_ENV !== 'production' &&
+    env.appMode === 'mock' &&
+    (!env.isSupabaseConfigured || !env.supabaseSecretKey);
+
+  if (allowLocalAutoFallback) {
     const autoUser = verifyPilotFounderCookieValue(
       createPilotFounderCookieValue('pheonixtamil2025@gmail.com')
     )!;
@@ -133,7 +138,12 @@ export async function getProtectedPageContext(
   }
 
   const env = getRuntimeEnv();
-  if (!env.isSupabaseConfigured || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
+  const allowLocalAutoFallback =
+    process.env.NODE_ENV !== 'production' &&
+    env.appMode === 'mock' &&
+    (!env.isSupabaseConfigured || !env.supabaseSecretKey);
+
+  if (allowLocalAutoFallback) {
     const autoUser = verifyPilotFounderCookieValue(
       createPilotFounderCookieValue('pheonixtamil2025@gmail.com')
     )!;
