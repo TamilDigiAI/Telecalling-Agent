@@ -116,7 +116,7 @@ export async function pullLeadsFromGoogleSheet(
   const existingLeads = (existingRes.data ?? []) as Lead[];
   const existingByLeadId = new Map(existingLeads.map((r) => [r.external_lead_id, r]));
 
-  // Ensure workspace allowlist contains all 5 pilot test numbers
+  // Preserve allowlist only when explicitly restricted; empty allowlist means all eligible leads can be dialed
   const { data: wsData } = await supabase
     .from('workspaces')
     .select('allowlist_phones')
@@ -125,11 +125,13 @@ export async function pullLeadsFromGoogleSheet(
   const currentAllowlist = Array.isArray((wsData as { allowlist_phones?: string[] } | null)?.allowlist_phones)
     ? ((wsData as { allowlist_phones: string[] }).allowlist_phones)
     : [];
-  const mergedAllowlist = Array.from(new Set([...currentAllowlist, ...PILOT_ALLOWLIST_PHONES]));
-  await supabase
-    .from('workspaces')
-    .update({ allowlist_phones: mergedAllowlist })
-    .eq('id', workspaceId);
+  if (currentAllowlist.length > 0) {
+    const mergedAllowlist = Array.from(new Set([...currentAllowlist, ...PILOT_ALLOWLIST_PHONES]));
+    await supabase
+      .from('workspaces')
+      .update({ allowlist_phones: mergedAllowlist })
+      .eq('id', workspaceId);
+  }
 
   if (!csvText) {
     // Sheet requires OAuth/Service Account; idempotently upsert the 5 verified pilot test contacts

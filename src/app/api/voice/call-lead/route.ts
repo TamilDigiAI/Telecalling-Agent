@@ -104,7 +104,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 2. Check pause switch, permitted IST hours, and pilot allowlist
+    // 2. Check pause switch and permitted IST calling hours (all eligible leads may be called)
     if (workspace.dial_paused) {
       return NextResponse.json(
         {
@@ -130,19 +130,6 @@ export async function POST(request: NextRequest) {
           error: `Outside permitted calling hours (${workspace.allowed_start_hour_ist}:00–${workspace.allowed_end_hour_ist}:00 IST; current IST hour: ${hoursCheck.currentHourIst}:00).`,
         },
         { status: 409 }
-      );
-    }
-
-    const allowlist = workspace.allowlist_phones ?? [];
-    if (allowlist.length > 0 && !allowlist.includes(lead.phone_e164)) {
-      return NextResponse.json(
-        {
-          ok: false,
-          callState: 'Failed' as UiCallState,
-          providerVerified: false,
-          error: `${lead.phone_e164} is not in the approved Staff Pilot Allowlist.`,
-        },
-        { status: 403 }
       );
     }
 
